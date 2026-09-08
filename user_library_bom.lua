@@ -37,6 +37,11 @@ local PARAM_PREFIX = "BOM_"
 -- observation cycle.  At a 10-minute resident interval, 6 cycles = 1 hour.
 local FORECAST_REFRESH_CYCLES = 6
 
+-- C-Bus Measurement Application (app 228) device ID for BOM weather.
+-- Must match the Device ID configured in the C-Bus project under
+-- Applications → Measurement.  Channels 0–8 are used.
+local MEAS_DEVICE = 11
+
 -- =============================================================================
 -- SECTION 3 — ID MAPS / CONSTANTS
 -- =============================================================================
@@ -81,6 +86,30 @@ local function safeSetUserParam(name, value, dbg)
     local key = name
     if dbg or not _missingParamWarned[key] then
       log("BOM: UserParam '" .. name .. "' not found — skipping write")
+      _missingParamWarned[key] = true
+    end
+  end
+end
+
+-- Unit codes for Measurement Application writes.
+local MEAS_UNIT_CELSIUS = 0x00   -- °C
+local MEAS_UNIT_PERCENT = 0x1A   -- %
+local MEAS_UNIT_MS      = 0x1D   -- m/s  (wind speed — convert from km/h)
+local MEAS_UNIT_MM      = 0x1E   -- mm   (rainfall)
+
+-- Write a C-Bus Measurement Application value (app 228, device MEAS_DEVICE).
+-- Silently skips nil values; warns once per channel on error.
+local function safeMeasure(channel, value, unitCode, dbg)
+  if value == nil then return end
+  local ok, err = pcall(SetCBusMeasurement,
+                        CBUS_NETWORK, MEAS_DEVICE, channel, value, unitCode)
+  if not ok then
+    local key = "meas:" .. channel
+    if dbg or not _missingParamWarned[key] then
+      log("BOM: SetCBusMeasurement ch=" .. channel
+          .. " — " .. tostring(err)
+          .. " (add Device " .. MEAS_DEVICE .. " Ch " .. channel
+          .. " to app 228 in C-Bus project)")
       _missingParamWarned[key] = true
     end
   end
@@ -221,6 +250,19 @@ function B.UpdateObservations(dbg)
   safeSetUserParam(PARAM_PREFIX .. "Station",        stationName,   dbg)
   safeSetUserParam(PARAM_PREFIX .. "StationDist",    stationDist,   dbg)
 
+  -- ── Measurement Application writes (app 228, device MEAS_DEVICE) ──────────
+  -- Wind speed and gust stored as m/s (BOM values are in km/h — convert ÷3.6).
+  local windMs = windSpeedKmh ~= nil and (windSpeedKmh / 3.6) or nil
+  local gustMs = gustKmh      ~= nil and (gustKmh      / 3.6) or nil
+
+  safeMeasure(0, temp,        MEAS_UNIT_CELSIUS, dbg)  -- Current Temp (°C)
+  safeMeasure(1, feelsLike,   MEAS_UNIT_CELSIUS, dbg)  -- Feels Like (°C)
+  safeMeasure(2, humidity,    MEAS_UNIT_PERCENT, dbg)  -- Humidity (%)
+  safeMeasure(3, windMs,      MEAS_UNIT_MS,      dbg)  -- Wind Speed (m/s)
+  safeMeasure(4, gustMs,      MEAS_UNIT_MS,      dbg)  -- Wind Gust (m/s)
+  safeMeasure(5, rainSince9,  MEAS_UNIT_MM,      dbg)  -- Rain Since 9am (mm)
+  -- Channels 6 & 7 (Today Max/Min) are written in UpdateForecast below.
+
   debuglog(string.format(
     "BOM obs: %.1f°C  feels %.1f°C  hum %d%%  wind %s %d km/h  gust %d km/h  rain %.1f mm",
     temp or 0, feelsLike or 0, humidity or 0,
@@ -247,11 +289,13 @@ function B.UpdateForecast(dbg)
     local sunset  = utcIsoToLocalTime(today.astronomical and today.astronomical.sunset_time)
     local uvCat   = today.uv and today.uv.category
     local uvIdx   = toNum(today.uv and today.uv.max_index)
+    local todayMax = toNum(today.temp_max)
+    local todayMin = toNum(today.temp_min)
 
     safeSetUserParam(PARAM_PREFIX .. "Forecast_Today",       today.short_text,             dbg)
     safeSetUserParam(PARAM_PREFIX .. "Forecast_TodayExt",    today.extended_text,           dbg)
-    safeSetUserParam(PARAM_PREFIX .. "Forecast_TodayMax",    toNum(today.temp_max),         dbg)
-    safeSetUserParam(PARAM_PREFIX .. "Forecast_TodayMin",    toNum(today.temp_min),         dbg)
+    safeSetUserParam(PARAM_PREFIX .. "Forecast_TodayMax",    todayMax,                      dbg)
+    safeSetUserParam(PARAM_PREFIX .. "Forecast_TodayMin",    todayMin,                      dbg)
     safeSetUserParam(PARAM_PREFIX .. "Forecast_TodayRainPct",toNum(today.rain and today.rain.chance), dbg)
     safeSetUserParam(PARAM_PREFIX .. "Forecast_TodayIcon",   today.icon_descriptor,         dbg)
     safeSetUserParam(PARAM_PREFIX .. "Forecast_UV",          uvCat,                         dbg)
@@ -259,6 +303,11 @@ function B.UpdateForecast(dbg)
     safeSetUserParam(PARAM_PREFIX .. "Forecast_Sunrise",     sunrise,                       dbg)
     safeSetUserParam(PARAM_PREFIX .. "Forecast_Sunset",      sunset,                        dbg)
     safeSetUserParam(PARAM_PREFIX .. "Forecast_Summary",     calcForecastSummary(today),    dbg)
+
+    -- Measurement Application: Ch 6 = Today Max, Ch 7 = Today Min, Ch 8 = UV Index
+    safeMeasure(6, todayMax, MEAS_UNIT_CELSIUS, dbg)  -- Today Max Temp (°C)
+    safeMeasure(7, todayMin, MEAS_UNIT_CELSIUS, dbg)  -- Today Min Temp (°C)
+    -- UV Index has no official Measurement App unit code — skip (UserParam only)
   end
 
   -- Tomorrow
