@@ -1,4 +1,16 @@
 -- =============================================================================
+-- SCRIPT: user_library_bom.lua
+-- VERSION: 1.1.0 (2025-07-11)
+-- DESCRIPTION: BOM weather library — observations and 7-day forecast via
+--              the BOM API v1.  Supports both resident and scheduled scripts.
+--
+-- CHANGELOG:
+--   v1.1.0 (2025-07-11): Added B.Scheduled_Poll() for use with hourly
+--                        scheduled scripts (no cycle-counting required).
+--   v1.0.0 (2025-06-01): Initial release.
+-- =============================================================================
+
+-- =============================================================================
 -- SECTION 1 — MODULE TABLE
 -- =============================================================================
 
@@ -17,8 +29,7 @@ bom = B
 
 -- 6-character BOM API geohash for the location.
 -- Find yours: GET https://api.weather.bom.gov.au/v1/locations?search=<suburb>
--- Templestowe, VIC 3106 = "r1r1nz"
-local GEOHASH = "r1r1nz"
+local GEOHASH = "r1r0z4"
 
 -- BOM API v1 base URL.
 local BOM_BASE = "https://api.weather.bom.gov.au/v1"
@@ -345,9 +356,38 @@ function B.UpdateForecast(dbg)
 end
 
 -- =============================================================================
--- SECTION 11 — RESIDENT POLL
+-- SECTION 11 — POLL ENTRY POINTS
 -- =============================================================================
 
+-- Scheduled poll — call this from a scheduled (event/timer) script that runs
+-- once per hour.  Fetches both observations and the full 7-day forecast on
+-- every invocation; no cycle-counting is needed because the scheduler handles
+-- the timing.
+function B.Scheduled_Poll()
+  local dbg     = isDebuggingEnabled()
+  local nowtext = os.date("%d %b %Y, %H:%M")
+
+  local obsOk = B.UpdateObservations(dbg)
+  if not obsOk then
+    safeSetUserParam(PARAM_PREFIX .. "Status", "Observations unavailable", dbg)
+  end
+
+  local fcOk = B.UpdateForecast(dbg)
+  if not fcOk then
+    safeSetUserParam(PARAM_PREFIX .. "Status", "Forecast unavailable", dbg)
+  end
+
+  if obsOk then
+    safeSetUserParam(PARAM_PREFIX .. "Status",      "Online",  dbg)
+    safeSetUserParam(PARAM_PREFIX .. "LastUpdated", nowtext,   dbg)
+  end
+
+  debuglog("BOM: scheduled poll complete", dbg)
+end
+
+-- Resident poll — call this from a resident script on every timer tick.
+-- Observations are fetched every cycle; forecast is throttled to once every
+-- FORECAST_REFRESH_CYCLES cycles (default 6 = 1 hour at 10-minute intervals).
 function B.Resident_Poll()
   local dbg     = isDebuggingEnabled()   -- cached once; passed to all helpers
   local nowtext = os.date("%d %b %Y, %H:%M")
