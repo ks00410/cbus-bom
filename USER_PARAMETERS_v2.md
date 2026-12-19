@@ -1,8 +1,9 @@
 <!--
 DOCUMENT: USER_PARAMETERS_v2.md
-VERSION: 1.1.0 (2026-12-19)
+VERSION: 1.2.0 (2026-12-19)
 DESCRIPTION: The 33 new User Parameters needed by user_library_bom.lua 2.0.0.
 CHANGELOG:
+  v1.2.0 (2026-12-19): Adds BOM_Forecast_D0_Range to D6_Range (tag ids 1069 to 1075, String), created on the controller.
   v1.1.0 (2026-12-19): Created on the controller; all numbers are Float (datatype 14) to match the existing BOM parameters.
   v1.0.0 (2026-12-19): Initial list.
 -->
@@ -31,4 +32,6 @@ All 33 were created on 2026-12-19 and read back. Numbers are Float (datatype 14)
 | 1067 | BOM_ObsTime | String | observation time |
 | 1068 | BOM_TodayLowSoFar | Float | lowest observed today |
 
-Total: 28 forecast + 5 = 33.
+| 1069 to 1075 | BOM_Forecast_D0_Range to D6_Range | String | BOM rain range for the day, e.g. `5 to 25 mm`. Empty on dry days. Added in library 2.1.0 |
+
+Total: 28 forecast + 5 = 33, plus 7 range parameters = 40.

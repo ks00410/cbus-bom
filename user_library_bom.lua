@@ -1,6 +1,6 @@
 -- =============================================================================
 -- SCRIPT: user_library_bom.lua
--- VERSION: 2.0.1 (2026-12-19)
+-- VERSION: 2.1.0 (2026-12-19)
 -- DESCRIPTION: BOM weather library. Live observations from the nearest BOM
 --              station (JSON on reg.bom.gov.au) and a 7-day forecast, UV alert
 --              and numeric icon codes from the BOM forecast XML.
@@ -11,6 +11,10 @@
 --              HTTP 403 (Akamai) to this network. Neither source needs a key.
 --
 -- CHANGELOG:
+--   v2.1.0 (2026-12-19): Adds BOM_Forecast_D0..D6_Range (text, BOM precipitation_range such as
+--                        "5 to 25 mm"). BOM only supplies it on days when rain is likely, so the
+--                        parameter is written as "" on other days; otherwise a stale range would
+--                        stay on a day after the forecast shifts by one.
 --   v2.0.1 (2026-12-19): Forecast now fetched over HTTPS from
 --                        reg.bom.gov.au/fwo/IDV10450.xml (identical file to the
 --                        FTP copy). FTP failed on the controller ("FTP fetch
@@ -449,6 +453,7 @@ function B.UpdateForecast(dbg)
       safeSetUserParam(p .. "Max",  d.max,  dbg)
       safeSetUserParam(p .. "Min",  mn,     dbg)
       safeSetUserParam(p .. "Rain", d.rain, dbg)
+      safeSetUserParam(p .. "Range", d.range or "", dbg)
       if d.icon and not ICON_DESCRIPTOR[d.icon] then
         log("BOM: unknown icon code " .. d.icon .. " (" .. tostring(d.precis) .. ")")
       end

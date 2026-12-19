@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), following [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-19
+
+### Added
+- `BOM_Forecast_D0_Range` to `D6_Range` (text): BOM's `precipitation_range` per day, for example `5 to 25 mm`. BOM supplies it only when rain is likely, so it is written as an empty string on other days (otherwise a stale range stays on a day once the forecast shifts by one).
+
 ## [2.0.1] - 2026-12-19
 
 ### Fixed

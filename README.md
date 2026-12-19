@@ -2,7 +2,7 @@
 
 Live observations and a 7-day forecast from the Australian Bureau of Meteorology, written to C-Bus User Parameters.
 
-Version 2.0.1 (2026-12-19). No API key. Needs internet access from the controller.
+Version 2.1.0 (2026-12-19). No API key. Needs internet access from the controller.
 
 ## Why v2
 
@@ -45,6 +45,7 @@ Existing from v1.x (unchanged names): `BOM_CurrentTemp`, `BOM_FeelsLike`, `BOM_H
 | `BOM_Forecast_D0_Max` to `D6_Max` | Number | Maximum, degrees C |
 | `BOM_Forecast_D0_Min` to `D6_Min` | Number | Minimum. Day 0 uses today's low so far |
 | `BOM_Forecast_D0_Rain` to `D6_Rain` | Number | Chance of rain, % |
+| `BOM_Forecast_D0_Range` to `D6_Range` | String | BOM rain range for the day, e.g. `5 to 25 mm`. Empty on dry days |
 | `BOM_Forecast_UVWindow` | String | Sun protection window, e.g. `8:50am to 5:40pm` |
 | `BOM_Pressure` | Number | hPa |
 | `BOM_DewPoint` | Number | degrees C |
