@@ -1,101 +1,78 @@
-# BOM Weather — C-Bus Integration
+# BOM Weather - C-Bus Integration
 
-Live weather observations and 7-day forecasts from the Australian Bureau of Meteorology, via the BOM API v1.
+Live observations and a 7-day forecast from the Australian Bureau of Meteorology, written to C-Bus User Parameters.
 
-No API key or authentication required. Cloud connection required (no local fallback).
+Version 2.0.1 (2026-12-19). No API key. Needs internet access from the controller.
+
+## Why v2
+
+BOM API v1 (`api.weather.bom.gov.au`) answers HTTP 403 (Akamai) from the home network, so v1.x stopped updating. v2 uses two BOM sources that answer normally:
+
+| Data | Source |
+|---|---|
+| Live observations | `https://reg.bom.gov.au/fwo/IDV60901/IDV60901.<wmo>.json` (Viewbank, 95874) |
+| 7-day forecast, rain, numeric icon, UV alert | `https://reg.bom.gov.au/fwo/IDV10450.xml` (same file as the anonymous FTP copy; FTP failed on the controller) |
+| Sunrise and sunset | Calculated in Lua from `LATITUDE` / `LONGITUDE` (Blackburn) |
+
+BOM's terms: free, not for commercial use, no availability guarantee. See reg.bom.gov.au/catalogue/data-feeds.shtml.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `user_library_bom.lua` | User Library — load as `user.bom` |
-| `script_resident_poll.lua` | Resident script — 10-minute poll cycle |
+| `user_library_bom.lua` | User Library, load as `user.bom` |
+| `script_resident_poll.lua` | Resident script, 10-minute cycle (observations every cycle, forecast hourly) |
+| `script_scheduled_hourly.lua` | Alternative: scheduled hourly script |
 
-## How it works
+Use one of the two scripts, not both.
 
-Each poll cycle fetches current observations from the nearest BOM station. Forecast data (7-day daily) is fetched once per `FORECAST_REFRESH_CYCLES` cycles to avoid unnecessary cloud requests (default: every 6th cycle = hourly at a 10-minute interval).
+## Configuration (top of `user_library_bom.lua`)
 
-## Setup
+- `OBS_URL`: the station JSON. Pick a station from `reg.bom.gov.au/vic/observations/melbourne.shtml`.
+- `POINT_AAC`: `VIC_PT042` (Melbourne). Only this point has a full 7-day forecast in the file; the others (Scoresby, Watsonia...) hold today's maximum only.
+- `DISTRICT_AAC`: `VIC_ME001`, source of the UV alert.
+- `LATITUDE`, `LONGITUDE`: for sunrise and sunset.
 
-### 1. Find your geohash
+## User Parameters (network 0, app 250)
 
-The BOM API requires a 6-character geohash identifying your location. Find yours once:
+Existing from v1.x (unchanged names): `BOM_CurrentTemp`, `BOM_FeelsLike`, `BOM_Humidity`, `BOM_RainSince9am`, `BOM_WindSpeed`, `BOM_WindSpeedKnot`, `BOM_WindDirection`, `BOM_WindDirText`, `BOM_WindGust`, `BOM_WindGustKnot`, `BOM_Station`, `BOM_Forecast_Today`, `BOM_Forecast_TodayExt`, `BOM_Forecast_TodayMax`, `BOM_Forecast_TodayMin`, `BOM_Forecast_TodayRainPct`, `BOM_Forecast_TodayIcon`, `BOM_Forecast_UV`, `BOM_Forecast_UVIndex`, `BOM_Forecast_Sunrise`, `BOM_Forecast_Sunset`, `BOM_Forecast_Summary`, `BOM_Forecast_Tomorrow*` (Max, Min, RainPct, Icon), `BOM_Forecast_Day3` to `Day7`, `BOM_Forecast_Issued`, `BOM_Status`, `BOM_LastUpdated`, `Debug Logging`.
 
-```
-GET https://api.weather.bom.gov.au/v1/locations?search=<your suburb>
-```
+**New in v2.0.0 (create these):**
 
-Take the `geohash` value from the response and truncate to 6 characters.
+| Name | Type | Meaning |
+|---|---|---|
+| `BOM_Forecast_D0_Icon` to `D6_Icon` | Number | BOM forecast icon code, day 0 = today |
+| `BOM_Forecast_D0_Max` to `D6_Max` | Number | Maximum, degrees C |
+| `BOM_Forecast_D0_Min` to `D6_Min` | Number | Minimum. Day 0 uses today's low so far |
+| `BOM_Forecast_D0_Rain` to `D6_Rain` | Number | Chance of rain, % |
+| `BOM_Forecast_UVWindow` | String | Sun protection window, e.g. `8:50am to 5:40pm` |
+| `BOM_Pressure` | Number | hPa |
+| `BOM_DewPoint` | Number | degrees C |
+| `BOM_ObsTime` | String | Time of the observation |
+| `BOM_TodayLowSoFar` | Number | Lowest observed temperature today |
 
-**Pre-configured:** `r1r1nz` → Templestowe, VIC 3106 (observations from Viewbank station, ~4.5 km away).
+28 icon, max, min and rain parameters plus 5 more is 33 to create. A missing parameter is skipped with one log line, so you can create them gradually.
 
-### 2. Configure the library
+**No longer written:** `BOM_StationDist` (the JSON has no distance).
 
-Edit `user_library_bom.lua`:
+## Icon codes
 
-```lua
-local GEOHASH = "r1r1nz"         -- your 6-character geohash
-local CBUS_NETWORK = 0            -- C-Bus network index for user params
-local FORECAST_REFRESH_CYCLES = 6 -- forecast refresh every N observation cycles
-```
+| Code | Meaning | Status |
+|---|---|---|
+| 1 | Sunny | verified |
+| 3 | Mostly sunny, partly cloudy, cloud clearing | verified |
+| 4 | Cloudy | verified |
+| 9 | Windy | verified |
+| 11 | Shower or two, showers | verified |
+| 16 | Showers with storm | verified |
+| 17 | Possible shower | verified |
+| 2, 6, 8, 10, 12 to 15, 18, 19 | clear, haze, light rain, fog, rain, dusty, frost, snow, heavy shower, cyclone | **unverified**, from the BOM ADFD table |
 
-### 3. C-Bus User Parameters
-
-Create the following User Parameters on network 0.
-
-**Observation params** (updated every poll cycle):
-```
-BOM_CurrentTemp       (Float, °C)
-BOM_FeelsLike         (Float, °C)
-BOM_Humidity          (Number, %)
-BOM_RainSince9am      (Float, mm)
-BOM_WindSpeed         (Number, km/h)
-BOM_WindSpeedKnot     (Number, knots)
-BOM_WindDirection     (Number, degrees — converted from cardinal)
-BOM_WindDirText       (String — "WNW" etc.)
-BOM_WindGust          (Number, km/h)
-BOM_WindGustKnot      (Number, knots)
-BOM_Station           (String — "Viewbank" etc.)
-BOM_StationDist       (Number, metres from location)
-```
-
-**Forecast params** (updated every FORECAST_REFRESH_CYCLES cycles):
-```
-BOM_Forecast_Today        (String — "Sunny.")
-BOM_Forecast_TodayExt     (String — extended forecast text)
-BOM_Forecast_TodayMax     (Number, °C)
-BOM_Forecast_TodayMin     (Number, °C)
-BOM_Forecast_TodayRainPct (Number, %)
-BOM_Forecast_TodayIcon    (String — "mostly_sunny", "shower" etc.)
-BOM_Forecast_UV           (String — "moderate", "very_high" etc.)
-BOM_Forecast_UVIndex      (Number)
-BOM_Forecast_Sunrise      (String — "06:31" local time)
-BOM_Forecast_Sunset       (String — "18:04" local time)
-BOM_Forecast_Summary      (String — compact "Sunny.  Rain 5%  Max 17°  Min 5°")
-BOM_Forecast_Tomorrow     (String — short text)
-BOM_Forecast_TomorrowMax  (Number, °C)
-BOM_Forecast_TomorrowMin  (Number, °C)
-BOM_Forecast_TomorrowRainPct (Number, %)
-BOM_Forecast_TomorrowIcon (String)
-BOM_Forecast_Day3 … BOM_Forecast_Day7 (String — compact summary per day)
-BOM_Forecast_Issued       (String — issue timestamp from BOM)
-```
-
-**Global params:**
-```
-BOM_Status          (String — "Online" / "Observations unavailable" / "Forecast unavailable")
-BOM_LastUpdated     (String — timestamp of last successful observation fetch)
-Debug Logging       (Boolean — set to true for verbose output)
-```
-
-### 4. Scripts
-
-1. Load `user_library_bom.lua` as a User Library named `bom`.
-2. Create a **Resident script** with sleep interval **600 seconds (10 minutes)**, paste `script_resident_poll.lua`.
+Verified means matched to the forecast text in over 2,000 real forecast periods across seven BOM products. An unknown code is logged.
 
 ## Notes
 
-- **Unofficial API.** The BOM API v1 (`api.weather.bom.gov.au`) is publicly accessible and used by the official BOM app, but is not formally documented with a developer agreement. BOM may introduce authentication or change endpoints without notice. If this happens, the legacy `http://www.bom.gov.au/fwo/<product_id>.json` endpoint is a fallback.
-- **Nearest station.** Observations are sourced from the nearest BOM station, which may be several kilometres away. Ecowitt provides hyper-local data; BOM provides the regional picture and UV/forecast data.
-- **UTC times.** Sunrise, sunset, and issue times are converted from UTC ISO-8601 to local `HH:MM` using the controller's system clock offset.
-- **No rate limit published.** Polling more frequently than every 10 minutes is not recommended.
+- UV is today's predicted maximum and window, not a live reading, and only for today.
+- Sunrise and sunset need the controller clock and timezone to be correct (`os.date("%z")`). Checked against Open-Meteo for 19 Dec: BOM-library 05:53 / 20:40, Open-Meteo 05:53 / 20:39.
+- An observation older than 3 hours is rejected and `BOM_Status` shows `Observations unavailable`.
+- Forecasts are issued a few times a day, so hourly is plenty.
