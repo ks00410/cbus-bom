@@ -1,6 +1,6 @@
 -- =============================================================================
 -- SCRIPT: user_library_bom.lua
--- VERSION: 2.1.0 (2026-12-19)
+-- VERSION: 2.2.0 (2026-12-30)
 -- DESCRIPTION: BOM weather library. Live observations from the nearest BOM
 --              station (JSON on reg.bom.gov.au) and a 7-day forecast, UV alert
 --              and numeric icon codes from the BOM forecast XML.
@@ -11,6 +11,9 @@
 --              HTTP 403 (Akamai) to this network. Neither source needs a key.
 --
 -- CHANGELOG:
+--   v2.2.0 (2026-12-30): The site latitude and longitude (for sunrise and sunset) come from user.secrets
+--                        (secrets.site.latitude / longitude), not from this file. Without them the sun times are
+--                        not written and the log says so once; everything else works as before.
 --   v2.1.0 (2026-12-19): Adds BOM_Forecast_D0..D6_Range (text, BOM precipitation_range such as
 --                        "5 to 25 mm"). BOM only supplies it on days when rain is likely, so the
 --                        parameter is written as "" on other days; otherwise a stale range would
@@ -59,9 +62,18 @@ local FORECAST_URL     = "https://reg.bom.gov.au/fwo/IDV10450.xml"
 local POINT_AAC        = "VIC_PT042"
 local DISTRICT_AAC     = "VIC_ME001"
 
--- Location used to calculate sunrise and sunset (Blackburn, VIC).
-local LATITUDE  = -37.82
-local LONGITUDE = 145.15
+-- Location used to calculate sunrise and sunset: read from user.secrets (secrets.site.latitude, secrets.site.longitude),
+-- so the site is never in this file. Example user.secrets entry:
+--   s.site = { latitude = -33.87, longitude = 151.21 }
+local function siteLocation()
+  local ok, sec = pcall(require, "user.secrets")
+  local site = ok and type(sec) == "table" and sec.site or nil
+  local lat = site and tonumber(site.latitude)
+  local lon = site and tonumber(site.longitude)
+  if lat and lon and lat >= -90 and lat <= 90 and lon >= -180 and lon <= 180 then return lat, lon end
+  return nil, nil
+end
+local _siteWarned = false
 
 local CBUS_NETWORK = 0
 local DEBUG_PARAM  = "Debug Logging"
@@ -495,9 +507,15 @@ function B.UpdateForecast(dbg)
 
   -- Sunrise and sunset, calculated for the configured location.
   local t = os.date("*t")
-  local rise, set = sunTimes(LATITUDE, LONGITUDE, localUtcOffsetHours(), t.year, t.month, t.day)
-  safeSetUserParam(PARAM_PREFIX .. "Forecast_Sunrise", rise, dbg)
-  safeSetUserParam(PARAM_PREFIX .. "Forecast_Sunset",  set,  dbg)
+  local lat, lon = siteLocation()
+  if lat then
+    local rise, set = sunTimes(lat, lon, localUtcOffsetHours(), t.year, t.month, t.day)
+    safeSetUserParam(PARAM_PREFIX .. "Forecast_Sunrise", rise, dbg)
+    safeSetUserParam(PARAM_PREFIX .. "Forecast_Sunset",  set,  dbg)
+  elseif not _siteWarned then
+    _siteWarned = true
+    log("BOM: no site location in user.secrets (s.site = { latitude = ..., longitude = ... }); sunrise and sunset not written")
+  end
 
   safeSetUserParam(PARAM_PREFIX .. "Forecast_Issued", f.issued, dbg)
 

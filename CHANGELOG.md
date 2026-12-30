@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), following [Semantic Versioning](https://semver.org/).
 
+
+## [2.2.0] - 2026-12-30
+### Changed
+- The site latitude and longitude for sunrise and sunset moved from the library to `user.secrets` (`s.site = { latitude, longitude }`), so the repository no longer carries a location. Without the entry the library logs once and skips the sun times.
+
 ## [2.1.0] - 2026-12-19
 
 ### Added

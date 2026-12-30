@@ -12,7 +12,7 @@ BOM API v1 (`api.weather.bom.gov.au`) answers HTTP 403 (Akamai) from the home ne
 |---|---|
 | Live observations | `https://reg.bom.gov.au/fwo/IDV60901/IDV60901.<wmo>.json` (Viewbank, 95874) |
 | 7-day forecast, rain, numeric icon, UV alert | `https://reg.bom.gov.au/fwo/IDV10450.xml` (same file as the anonymous FTP copy; FTP failed on the controller) |
-| Sunrise and sunset | Calculated in Lua from `LATITUDE` / `LONGITUDE` (Blackburn) |
+| Sunrise and sunset | Calculated in Lua from the site's latitude and longitude in `user.secrets` |
 
 BOM's terms: free, not for commercial use, no availability guarantee. See reg.bom.gov.au/catalogue/data-feeds.shtml.
 
@@ -31,7 +31,11 @@ Use one of the two scripts, not both.
 - `OBS_URL`: the station JSON. Pick a station from `reg.bom.gov.au/vic/observations/melbourne.shtml`.
 - `POINT_AAC`: `VIC_PT042` (Melbourne). Only this point has a full 7-day forecast in the file; the others (Scoresby, Watsonia...) hold today's maximum only.
 - `DISTRICT_AAC`: `VIC_ME001`, source of the UV alert.
-- `LATITUDE`, `LONGITUDE`: for sunrise and sunset.
+- Site location for sunrise and sunset: in `user.secrets`, not in this library:
+  ```lua
+  s.site = { latitude = -33.87, longitude = 151.21 }   -- your own location
+  ```
+  Without it everything else works and the sun times are left empty (logged once).
 
 ## User Parameters (network 0, app 250)
 
